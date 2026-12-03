@@ -16,7 +16,11 @@ import {
   Users,
 } from "lucide-react";
 import { DATASET_MAX_DATE, DATASET_MIN_DATE, DATE_PRESETS } from "@/lib/dates";
-import type { MetricCallTrace, MerchantAnswer } from "@/lib/qa-engine";
+import type {
+  AskStreamEvent,
+  MerchantAnswer,
+  MetricCallTrace,
+} from "@/lib/qa-engine";
 import type { ChartFocus, DashboardSummary, DatePresetKey } from "@/lib/types";
 import { DashboardCharts } from "./Charts";
 
@@ -216,19 +220,63 @@ export function DashboardClient({
           model: selectedModel,
         }),
       });
-      const data = (await res.json()) as MerchantAnswer & { error?: string };
       if (!res.ok) {
-        throw new Error(data.error || "Failed to answer question");
+        const errData = (await res.json()) as { error?: string };
+        throw new Error(errData.error || "Failed to answer question");
       }
-      setQaResult(data);
-      setChartFocus(data.chartFocus);
-      // Sync dashboard view to the exact dates, filters, and summary backing the answer
-      setSummary(data.summary);
-      setPreset(data.dateRange.preset);
-      setStartDate(data.dateRange.startDate);
-      setEndDate(data.dateRange.endDate);
-      setCustomerId(data.appliedFilters.customerId ?? "");
-      setProductId(data.appliedFilters.productId ?? "");
+
+      if (!res.body) {
+        throw new Error("Empty response stream");
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith("data:")) continue;
+          const payload = line.slice(5).trim();
+          if (!payload) continue;
+
+          const event = JSON.parse(payload) as AskStreamEvent;
+          if (event.type === "meta") {
+            setQaResult({
+              answer: "",
+              provider: event.provider,
+              model: event.model,
+              dateRange: event.dateRange,
+              comparisonDateRange: event.comparisonDateRange,
+              appliedFilters: event.appliedFilters,
+              chartFocus: event.chartFocus,
+              metricsUsed: event.metricsUsed,
+              summary: event.summary,
+            });
+            setChartFocus(event.chartFocus);
+            // Sync dashboard view to the exact dates, filters, and summary backing the answer
+            setSummary(event.summary);
+            setPreset(event.dateRange.preset);
+            setStartDate(event.dateRange.startDate);
+            setEndDate(event.dateRange.endDate);
+            setCustomerId(event.appliedFilters.customerId ?? "");
+            setProductId(event.appliedFilters.productId ?? "");
+          } else if (event.type === "delta") {
+            setQaResult((prev) =>
+              prev ? { ...prev, answer: prev.answer + event.text } : prev
+            );
+          } else if (event.type === "error") {
+            throw new Error(event.message);
+          }
+        }
+      }
     } catch (err) {
       setQaError(
         err instanceof Error ? err.message : "Could not process question"

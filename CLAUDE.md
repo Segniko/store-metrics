@@ -17,6 +17,11 @@ This file provides guidance for Claude Code (and OpenRouter-backed assistants) w
 3. **Customer filtering**: Always filter customers using `customer_id` (e.g., `C-10233`).
 4. **Return filtering**: Always check returns of any product using `return_date` (not `order_date`).
 5. **One function per metric**: All metric functions live in `src/lib/metrics.ts` and accept `(startDate, endDate, options?)`.
+6. **Three LLM metric tools & streaming Q&A**: The three metric function names exposed to the OpenRouter model (spelled exactly as in code) are:
+   - `getTimeSeriesMetrics`
+   - `getProductMetrics`
+   - `getCustomerMetrics`
+   The model must call one of `getTimeSeriesMetrics`, `getProductMetrics`, or `getCustomerMetrics` per question while it streams the reply via `POST /api/ask`.
 
 ## Environment (OpenRouter)
 Copy `.env.example` to `.env.local` and set:

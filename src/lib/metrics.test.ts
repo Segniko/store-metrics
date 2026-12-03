@@ -28,7 +28,11 @@ import {
   getUniqueCustomerCount,
   getUnitsSold,
 } from "./metrics";
-import { answerQuestionDeterministic } from "./qa-engine";
+import {
+  CORE_METRIC_TOOL_NAMES,
+  answerQuestionDeterministic,
+  streamMerchantQuestion,
+} from "./qa-engine";
 
 describe("Store Order History dataset & date presets", () => {
   it("keeps all 28 line items including returned items without trimming", () => {
@@ -180,5 +184,31 @@ describe("Per-metric functions (startDate, endDate)", () => {
     expect(res.comparisonDateRange?.startDate).toBe("2025-10-20");
     expect(res.answer).toContain("$182.20");
     expect(res.answer).toContain("$74.00");
+  });
+
+  it("exposes the three exact metric tool names and streams replies", async () => {
+    expect(CORE_METRIC_TOOL_NAMES).toEqual([
+      "getTimeSeriesMetrics",
+      "getProductMetrics",
+      "getCustomerMetrics",
+    ]);
+
+    const events = [];
+    let streamedText = "";
+    for await (const ev of streamMerchantQuestion({
+      question: "Which products had returns this month?",
+      currentRange: resolveDatePreset("this_month"),
+    })) {
+      events.push(ev);
+      if (ev.type === "delta") streamedText += ev.text;
+    }
+
+    const meta = events.find((e) => e.type === "meta");
+    expect(meta?.type).toBe("meta");
+    if (meta?.type === "meta") {
+      expect(meta.metricsUsed[0].fn).toBe("getProductMetrics");
+    }
+    expect(events.some((e) => e.type === "done")).toBe(true);
+    expect(streamedText).toContain("$994.94");
   });
 });

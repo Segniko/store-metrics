@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveDatePreset } from "@/lib/dates";
-import { answerMerchantQuestion } from "@/lib/qa-engine";
+import {
+  answerMerchantQuestion,
+  streamMerchantQuestion,
+} from "@/lib/qa-engine";
 import { DatePresetKey } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +19,7 @@ export async function POST(request: NextRequest) {
       productId?: string;
       salesChannel?: string;
       model?: string;
+      stream?: boolean;
     };
 
     const question = body.question?.trim();
@@ -32,19 +36,61 @@ export async function POST(request: NextRequest) {
       body.startDate,
       body.endDate
     );
+    const filters = {
+      customerId: body.customerId || undefined,
+      productId: body.productId || undefined,
+      salesChannel: body.salesChannel || undefined,
+    };
 
-    const answer = await answerMerchantQuestion({
-      question,
-      currentRange,
-      filters: {
-        customerId: body.customerId || undefined,
-        productId: body.productId || undefined,
-        salesChannel: body.salesChannel || undefined,
+    if (body.stream === false) {
+      const answer = await answerMerchantQuestion({
+        question,
+        currentRange,
+        filters,
+        modelOverride: body.model,
+      });
+      return NextResponse.json(answer);
+    }
+
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream({
+      async start(controller) {
+        try {
+          for await (const event of streamMerchantQuestion({
+            question,
+            currentRange,
+            filters,
+            modelOverride: body.model,
+          })) {
+            controller.enqueue(
+              encoder.encode(`data: ${JSON.stringify(event)}\n\n`)
+            );
+          }
+        } catch (err) {
+          controller.enqueue(
+            encoder.encode(
+              `data: ${JSON.stringify({
+                type: "error",
+                message:
+                  err instanceof Error
+                    ? err.message
+                    : "Streaming response failed",
+              })}\n\n`
+            )
+          );
+        } finally {
+          controller.close();
+        }
       },
-      modelOverride: body.model,
     });
 
-    return NextResponse.json(answer);
+    return new Response(stream, {
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+      },
+    });
   } catch (error) {
     return NextResponse.json(
       {
