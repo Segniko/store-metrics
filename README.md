@@ -1,0 +1,130 @@
+# Store Metrics — Live Merchant Order & Return Dashboard
+
+A simple, accurate **Next.js + TypeScript** analytics dashboard built on **`Store Order History, May to October 2025.csv`** so merchants can ask questions and immediately get answers backed by the right charts, dates, and pure `(startDate, endDate)` metric functions.
+
+## Key Data & Business Rules
+
+1. **Untrimmed Store Order History (May – October 2025)**
+   - Every row in [`Store Order History, May to October 2025.csv`](./Store%20Order%20History%2C%20May%20to%20October%202025.csv) (all 28 line items, including the 8 returned items) stays intact and nothing gets trimmed.
+   - Gross revenue and order counts retain returned items; refunds and returns are tracked explicitly rather than deleting returned rows.
+2. **Anchor Date & Relative Window Definitions**
+   - Reference start of "this week": **Monday, October 27, 2025** (`2025-10-27`).
+   - **This Week**: `2025-10-27` to `2025-10-27`
+   - **Last Week**: `2025-10-20` to `2025-10-26`
+   - **This Month**: `2025-10-01` to `2025-10-27`
+   - **Last Month**: `2025-09-01` to `2025-09-30`
+   - **May – Oct 2025 (All Time)**: `2025-05-01` to `2025-10-27`
+3. **Customer & Return Filtering**
+   - **Customers** are filtered strictly using `customer_id` (e.g., `C-10233`, `C-10642`).
+   - **Returns & Refunds** for any product or period are checked strictly using `return_date` (e.g., order `#2214` was ordered `2025-09-24` and returned `2025-10-06`, so it appears in **This Month** returns; order `#3102` was ordered `2025-10-26` and returned `2025-10-27`, so it appears in **This Week** returns).
+
+---
+
+## One Function Per Metric (`src/lib/metrics.ts`)
+
+Every metric in [`src/lib/metrics.ts`](./src/lib/metrics.ts) is an independent exported TypeScript function taking `(startDate: string, endDate: string, options?: MetricFilterOptions)` where `options` supports `{ customerId?, productId?, salesChannel?, items? }`:
+
+| Metric Function | Description | Date Field Used |
+| --- | --- | --- |
+| `getGrossRevenue(startDate, endDate, options?)` | Sum of `line_total` (returned items stay in) | `order_date` |
+| `getRefundAmount(startDate, endDate, options?)` | Sum of `refund_amount` for returned items | `return_date` |
+| `getNetRevenue(startDate, endDate, options?)` | `getGrossRevenue - getRefundAmount` | `order_date` / `return_date` |
+| `getDiscountTotal(startDate, endDate, options?)` | Sum of `discount_amount` | `order_date` |
+| `getOrderCount(startDate, endDate, options?)` | Count of distinct `order_id` | `order_date` |
+| `getUnitsSold(startDate, endDate, options?)` | Sum of `quantity` ordered | `order_date` |
+| `getAverageOrderValue(startDate, endDate, options?)` | `getGrossRevenue / getOrderCount` | `order_date` |
+| `getReturnedItemCount(startDate, endDate, options?)` | Sum of returned `quantity` | `return_date` |
+| `getReturnedLineCount(startDate, endDate, options?)` | Count of returned line items | `return_date` |
+| `getReturnRate(startDate, endDate, options?)` | `(getReturnedItemCount / getUnitsSold) * 100` | `return_date` / `order_date` |
+| `getUniqueCustomerCount(startDate, endDate, options?)` | Distinct `customer_id` count | `order_date` |
+| `getRepeatCustomerCount(startDate, endDate, options?)` | Distinct repeat `customer_id` count | `order_date` |
+| `getRepeatCustomerRate(startDate, endDate, options?)` | Percentage of ordering customers who are repeat | `order_date` |
+| `getCustomerMetrics(startDate, endDate, options?)` | Per-`customer_id` spend, orders, returns, refunds | `order_date` & `return_date` |
+| `getProductMetrics(startDate, endDate, options?)` | Per-product sales, returns, return rate & reasons | `order_date` & `return_date` |
+| `getReturnReasonsBreakdown(startDate, endDate, options?)` | Returns & refund share grouped by `return_reason` | `return_date` |
+| `getSalesChannelBreakdown(startDate, endDate, options?)` | Gross, refunds, net revenue by `sales_channel` | `order_date` & `return_date` |
+| `getFulfillmentStatusBreakdown(startDate, endDate, options?)` | Line items & orders by `fulfillment_status` | `order_date` |
+| `getTimeSeriesMetrics(startDate, endDate, options?)` | Daily (<=35d) or monthly (>35d) revenue vs refunds | `order_date` & `return_date` |
+| `getFilteredOrderHistory(startDate, endDate, options?)` | Untrimmed orders + returns ledger in window | `order_date` & `return_date` |
+
+---
+
+## Dashboard & Live Q&A Architecture
+
+- **Dashboard UI** ([`src/components/DashboardClient.tsx`](./src/components/DashboardClient.tsx), [`src/components/Charts.tsx`](./src/components/Charts.tsx)):
+  - Date preset buttons (`This Week`, `Last Week`, `This Month`, `Last Month`, `May – Oct 2025`) + custom `startDate` / `endDate` inputs.
+  - Interactive `customer_id` and `product_id` filters.
+  - **Ask Your Store** panel: ask questions in natural language, view the grounded answer, inspect the exact metric functions invoked, and automatically focus/update the matching charts and dates.
+  - Full untrimmed **Order & Return Ledger** table.
+- **API Endpoints**:
+  - `GET /api/metrics?preset=...&startDate=...&endDate=...&customerId=...&productId=...`
+  - `POST /api/ask` with `{ question, preset, startDate, endDate, customerId, productId, model }`
+- **OpenRouter + Deterministic Fallback** ([`src/lib/qa-engine.ts`](./src/lib/qa-engine.ts)):
+  - When `OPENROUTER_API_KEY` is configured, `/api/ask` uses OpenRouter tool calling (`query_store_metrics`) so the LLM calls the exact server-side metric functions and never hallucinates figures.
+  - When `OPENROUTER_API_KEY` is unset, it automatically uses the built-in deterministic query engine powered by the exact same `(startDate, endDate)` functions.
+
+---
+
+## Getting Started
+
+### 1. Install dependencies
+```bash
+npm install
+```
+
+### 2. Configure OpenRouter (optional for LLM-powered Q&A)
+```bash
+cp .env.example .env.local
+```
+Edit `.env.local` and set your key and preferred OpenRouter model:
+```env
+OPENROUTER_API_KEY=sk-or-v1-...
+OPENROUTER_MODEL=anthropic/claude-3.5-sonnet
+```
+
+### 3. Run the development server
+```bash
+npm run dev
+```
+Open [http://localhost:3000](http://localhost:3000).
+
+### 4. Run tests, typecheck, and production build
+```bash
+npm test
+npm run typecheck
+npm run build
+```
+
+---
+
+## Project Structure
+
+```text
+├── .claude/
+│   └── settings.json                        # Claude Code project settings
+├── CLAUDE.md                                # Project rules & OpenRouter guidance
+├── Store Order History, May to October 2025.csv
+├── src/
+│   ├── app/
+│   │   ├── api/
+│   │   │   ├── ask/route.ts                 # Live merchant Q&A endpoint (OpenRouter + fallback)
+│   │   │   └── metrics/route.ts             # Metrics summary endpoint
+│   │   ├── globals.css
+│   │   ├── layout.tsx
+│   │   └── page.tsx                         # Server-rendered initial dashboard
+│   ├── components/
+│   │   ├── Charts.tsx                       # Recharts visualizations
+│   │   └── DashboardClient.tsx              # Interactive dashboard, filters & Q&A UI
+│   └── lib/
+│       ├── data.ts                          # Untrimmed CSV loader
+│       ├── dates.ts                         # Date presets (Oct 27 anchor) & NL date parser
+│       ├── metrics.ts                       # One pure (startDate, endDate) function per metric
+│       ├── metrics.test.ts                  # Vitest unit test suite
+│       ├── qa-engine.ts                     # OpenRouter tool-calling + deterministic Q&A
+│       ├── summary.ts                       # Dashboard summary builder
+│       └── types.ts                         # Shared TypeScript interfaces
+├── .env.example
+├── package.json
+├── tsconfig.json
+└── vitest.config.ts
+```
