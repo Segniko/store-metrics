@@ -46,6 +46,9 @@ Every metric in [`src/lib/metrics.ts`](./src/lib/metrics.ts) is an independent e
 | `getFulfillmentStatusBreakdown(startDate, endDate, options?)` | Line items & orders by `fulfillment_status` | `order_date` |
 | `getTimeSeriesMetrics(startDate, endDate, options?)` | Daily (<=35d) or monthly (>35d) revenue vs refunds | `order_date` & `return_date` |
 | `getFilteredOrderHistory(startDate, endDate, options?)` | Untrimmed orders + returns ledger in window | `order_date` & `return_date` |
+| `getReturnsMetrics(startDate, endDate, options?)` | Combined returns summary, by product & reason | `return_date` |
+| `getSalesMetrics(startDate, endDate, options?)` | Combined gross/net revenue, orders, channels & series | `order_date` & `return_date` |
+| `getRepeatCustomerMetrics(startDate, endDate, options?)` | Combined unique & repeat customer breakdown | `order_date` & `return_date` |
 
 ---
 
@@ -66,24 +69,29 @@ Every metric in [`src/lib/metrics.ts`](./src/lib/metrics.ts) is an independent e
 
 ---
 
-## Getting Started
+## How to Run the App
 
 ### 1. Install dependencies
 ```bash
 npm install
 ```
 
-### 2. Configure OpenRouter (optional for LLM-powered Q&A)
+### 2. Configure environment variables (`.env.example`)
+Copy `.env.example` to `.env.local` (or `.env`) — note that `.env` and `.env*.local` are gitignored and never pushed to GitHub:
 ```bash
 cp .env.example .env.local
 ```
-Edit `.env.local` and set your key and preferred OpenRouter model:
+
+Contents of [`.env.example`](./.env.example):
 ```env
-OPENROUTER_API_KEY=sk-or-v1-...
+# OpenRouter API configuration for live merchant Q&A
+OPENROUTER_API_KEY=
 OPENROUTER_MODEL=anthropic/claude-3.5-sonnet
+OPENROUTER_SITE_URL=http://localhost:3000
+OPENROUTER_APP_NAME=Store Order History Dashboard
 ```
 
-### 3. Run the development server
+### 3. Start the development server
 ```bash
 npm run dev
 ```
@@ -95,6 +103,26 @@ npm test
 npm run typecheck
 npm run build
 ```
+
+---
+
+## Example Question (Streaming Chat Route)
+
+**Merchant Question:**
+> `"How were returns, sales, and repeat customers last week?"`
+
+1. **Date resolution**: `'last week'` resolves to `startDate = "2025-10-20"` and `endDate = "2025-10-26"` (anchored to Monday `2025-10-27` as `'this week'`).
+2. **Metric functions called**: The streaming route `POST /api/ask` invokes all three exact-named functions:
+   - `getReturnsMetrics("2025-10-20", "2025-10-26")` → `4` returned units (by `return_date`), `$792.15` refunded, `57.14%` return rate
+   - `getSalesMetrics("2025-10-20", "2025-10-26")` → `$543.50` gross revenue across `4` orders (`7` units), `$-248.65` net revenue
+   - `getRepeatCustomerMetrics("2025-10-20", "2025-10-26")` → `2` repeat customers out of `4` unique customers (`50%`)
+3. **Example streaming request**:
+   ```bash
+   curl -N -X POST http://localhost:3000/api/ask \
+     -H "Content-Type: application/json" \
+     -d '{"question":"How were returns, sales, and repeat customers last week?","preset":"this_month"}'
+   ```
+   Returns `text/event-stream` SSE chunks (`meta` → `delta` tokens → `done`) and updates the dashboard KPIs, dates, and charts to `2025-10-20` – `2025-10-26`.
 
 ---
 
