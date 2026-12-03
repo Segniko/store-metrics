@@ -188,15 +188,15 @@ describe("Per-metric functions (startDate, endDate)", () => {
 
   it("exposes the three exact metric tool names and streams replies", async () => {
     expect(CORE_METRIC_TOOL_NAMES).toEqual([
-      "getTimeSeriesMetrics",
-      "getProductMetrics",
-      "getCustomerMetrics",
+      "getReturnsMetrics",
+      "getSalesMetrics",
+      "getRepeatCustomerMetrics",
     ]);
 
     const events = [];
     let streamedText = "";
     for await (const ev of streamMerchantQuestion({
-      question: "Which products had returns this month?",
+      question: "How were returns, sales, and repeat customers last week?",
       currentRange: resolveDatePreset("this_month"),
     })) {
       events.push(ev);
@@ -206,9 +206,15 @@ describe("Per-metric functions (startDate, endDate)", () => {
     const meta = events.find((e) => e.type === "meta");
     expect(meta?.type).toBe("meta");
     if (meta?.type === "meta") {
-      expect(meta.metricsUsed[0].fn).toBe("getProductMetrics");
+      expect(meta.dateRange.startDate).toBe("2025-10-20");
+      expect(meta.dateRange.endDate).toBe("2025-10-26");
+      expect(meta.metricsUsed.map((m) => m.fn)).toEqual([
+        "getReturnsMetrics",
+        "getSalesMetrics",
+        "getRepeatCustomerMetrics",
+      ]);
     }
     expect(events.some((e) => e.type === "done")).toBe(true);
-    expect(streamedText).toContain("$994.94");
+    expect(streamedText).toContain("2025-10-20 to 2025-10-26");
   });
 });

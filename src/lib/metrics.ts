@@ -669,3 +669,85 @@ export function getFilteredOrderHistory(
 
   return { ordersInWindow, returnsInWindow, combinedLedger };
 }
+
+/**
+ * Composite 1 — Returns Metrics (`getReturnsMetrics`):
+ * Checks returns and refunds strictly using `return_date` within [startDate, endDate],
+ * keeping all returned items intact (nothing trimmed).
+ */
+export function getReturnsMetrics(
+  startDate: string,
+  endDate: string,
+  options?: MetricFilterOptions
+) {
+  const { returnsInWindow } = getFilteredOrderHistory(
+    startDate,
+    endDate,
+    options
+  );
+  return {
+    startDate,
+    endDate,
+    returnedItemCount: getReturnedItemCount(startDate, endDate, options),
+    returnedLineCount: getReturnedLineCount(startDate, endDate, options),
+    refundAmount: getRefundAmount(startDate, endDate, options),
+    returnRate: getReturnRate(startDate, endDate, options),
+    byProduct: getProductMetrics(startDate, endDate, options).filter(
+      (p) => p.returned_units > 0
+    ),
+    byReason: getReturnReasonsBreakdown(startDate, endDate, options),
+    returnedItems: returnsInWindow,
+  };
+}
+
+/**
+ * Composite 2 — Sales Metrics (`getSalesMetrics`):
+ * Computes gross revenue, net revenue, discounts, orders, units sold, AOV,
+ * sales channel breakdown, and time series for [startDate, endDate].
+ */
+export function getSalesMetrics(
+  startDate: string,
+  endDate: string,
+  options?: MetricFilterOptions
+) {
+  return {
+    startDate,
+    endDate,
+    grossRevenue: getGrossRevenue(startDate, endDate, options),
+    refundAmount: getRefundAmount(startDate, endDate, options),
+    netRevenue: getNetRevenue(startDate, endDate, options),
+    discountTotal: getDiscountTotal(startDate, endDate, options),
+    orderCount: getOrderCount(startDate, endDate, options),
+    unitsSold: getUnitsSold(startDate, endDate, options),
+    averageOrderValue: getAverageOrderValue(startDate, endDate, options),
+    byChannel: getSalesChannelBreakdown(startDate, endDate, options),
+    fulfillmentStatuses: getFulfillmentStatusBreakdown(
+      startDate,
+      endDate,
+      options
+    ),
+    timeSeries: getTimeSeriesMetrics(startDate, endDate, options),
+  };
+}
+
+/**
+ * Composite 3 — Repeat Customer Metrics (`getRepeatCustomerMetrics`):
+ * Filters customers strictly by `customer_id` and returns unique, repeat,
+ * and per-customer order & return metrics for [startDate, endDate].
+ */
+export function getRepeatCustomerMetrics(
+  startDate: string,
+  endDate: string,
+  options?: MetricFilterOptions
+) {
+  const customers = getCustomerMetrics(startDate, endDate, options);
+  return {
+    startDate,
+    endDate,
+    uniqueCustomerCount: getUniqueCustomerCount(startDate, endDate, options),
+    repeatCustomerCount: getRepeatCustomerCount(startDate, endDate, options),
+    repeatCustomerRate: getRepeatCustomerRate(startDate, endDate, options),
+    repeatCustomers: customers.filter((c) => c.is_repeat_customer),
+    customers,
+  };
+}

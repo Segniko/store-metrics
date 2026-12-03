@@ -60,9 +60,9 @@ Every metric in [`src/lib/metrics.ts`](./src/lib/metrics.ts) is an independent e
   - `GET /api/metrics?preset=...&startDate=...&endDate=...&customerId=...&productId=...`
   - `POST /api/ask` with `{ question, preset, startDate, endDate, customerId, productId, model }`
 - **OpenRouter Tool Calling & Streaming Fallback** ([`src/lib/qa-engine.ts`](./src/lib/qa-engine.ts)):
-  - The three metric functions exposed to the model (spelled exactly as in code) are `getTimeSeriesMetrics`, `getProductMetrics`, and `getCustomerMetrics`.
-  - For each merchant question, the model calls one of `getTimeSeriesMetrics`, `getProductMetrics`, or `getCustomerMetrics` on the server and streams the grounded reply via SSE (`POST /api/ask`).
-  - When `OPENROUTER_API_KEY` is unset, it automatically streams the built-in deterministic query engine powered by the exact same `(startDate, endDate)` functions.
+  - The three metric functions exposed to the model (spelled exactly as in code) are `getReturnsMetrics`, `getSalesMetrics`, and `getRepeatCustomerMetrics`.
+  - For each merchant question, relative date phrases like `'last week'` are converted into exact `startDate` and `endDate` values (e.g., `2025-10-20` to `2025-10-26`), and the model calls `getReturnsMetrics`, `getSalesMetrics`, and `getRepeatCustomerMetrics` while streaming the reply via SSE (`POST /api/ask`).
+  - When `OPENROUTER_API_KEY` is unset, it automatically streams the built-in deterministic query engine backed by the exact same `(startDate, endDate)` functions.
 
 ---
 

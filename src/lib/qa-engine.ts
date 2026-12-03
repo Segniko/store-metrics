@@ -6,16 +6,10 @@ import {
   resolveDatePreset,
 } from "./dates";
 import {
-  getCustomerMetrics,
   getFilteredOrderHistory,
-  getGrossRevenue,
-  getNetRevenue,
-  getOrderCount,
-  getProductMetrics,
-  getRefundAmount,
-  getReturnRate,
-  getReturnedItemCount,
-  getTimeSeriesMetrics,
+  getRepeatCustomerMetrics,
+  getReturnsMetrics,
+  getSalesMetrics,
 } from "./metrics";
 import { buildDashboardSummary } from "./summary";
 import {
@@ -26,9 +20,9 @@ import {
 } from "./types";
 
 export const CORE_METRIC_TOOL_NAMES = [
-  "getTimeSeriesMetrics",
-  "getProductMetrics",
-  "getCustomerMetrics",
+  "getReturnsMetrics",
+  "getSalesMetrics",
+  "getRepeatCustomerMetrics",
 ] as const;
 
 export type CoreMetricToolName = (typeof CORE_METRIC_TOOL_NAMES)[number];
@@ -162,23 +156,6 @@ function detectChartFocus(
   return "revenue_vs_refunds";
 }
 
-function selectPrimaryMetricTool(
-  chartFocus: ChartFocus,
-  filters: MetricFilterOptions
-): CoreMetricToolName {
-  if (filters.customerId || chartFocus === "customers") {
-    return "getCustomerMetrics";
-  }
-  if (
-    filters.productId ||
-    chartFocus === "product_returns" ||
-    chartFocus === "return_reasons"
-  ) {
-    return "getProductMetrics";
-  }
-  return "getTimeSeriesMetrics";
-}
-
 function executeCoreMetricTool(
   fnName: CoreMetricToolName,
   dateRange: DateRange,
@@ -193,49 +170,52 @@ function executeCoreMetricTool(
     ...(filters.salesChannel ? { salesChannel: filters.salesChannel } : {}),
   };
 
-  if (fnName === "getCustomerMetrics") {
-    const rows = getCustomerMetrics(startDate, endDate, filters);
+  if (fnName === "getReturnsMetrics") {
+    const returnsData = getReturnsMetrics(startDate, endDate, filters);
     return {
-      data: rows,
+      data: returnsData,
       trace: {
-        fn: "getCustomerMetrics",
+        fn: "getReturnsMetrics",
         args: baseArgs,
-        resultSummary: `${rows.length} customer(s) · Gross ${fmtMoney(
-          getGrossRevenue(startDate, endDate, filters)
-        )} · Refunds ${fmtMoney(getRefundAmount(startDate, endDate, filters))}`,
+        resultSummary: `${returnsData.returnedItemCount} returned (${returnsData.returnRate}%) · ${fmtMoney(
+          returnsData.refundAmount
+        )} refunded (by return_date)`,
       },
     };
   }
 
-  if (fnName === "getProductMetrics") {
-    const rows = getProductMetrics(startDate, endDate, filters);
+  if (fnName === "getRepeatCustomerMetrics") {
+    const custData = getRepeatCustomerMetrics(startDate, endDate, filters);
     return {
-      data: rows,
+      data: custData,
       trace: {
-        fn: "getProductMetrics",
+        fn: "getRepeatCustomerMetrics",
         args: baseArgs,
-        resultSummary: `${rows.length} product(s) · ${getReturnedItemCount(
-          startDate,
-          endDate,
-          filters
-        )} returned (${getReturnRate(startDate, endDate, filters)}%)`,
+        resultSummary: `${custData.repeatCustomerCount} repeat / ${custData.uniqueCustomerCount} unique (${custData.repeatCustomerRate}%)`,
       },
     };
   }
 
-  const series = getTimeSeriesMetrics(startDate, endDate, filters);
+  const salesData = getSalesMetrics(startDate, endDate, filters);
   return {
-    data: series,
+    data: salesData,
     trace: {
-      fn: "getTimeSeriesMetrics",
+      fn: "getSalesMetrics",
       args: baseArgs,
-      resultSummary: `${series.length} bucket(s) · Gross ${fmtMoney(
-        getGrossRevenue(startDate, endDate, filters)
-      )} · Net ${fmtMoney(
-        getNetRevenue(startDate, endDate, filters)
-      )} · ${getOrderCount(startDate, endDate, filters)} orders`,
+      resultSummary: `Gross ${fmtMoney(salesData.grossRevenue)} · Net ${fmtMoney(
+        salesData.netRevenue
+      )} · ${salesData.orderCount} orders`,
     },
   };
+}
+
+function executeAllThreeMetricTools(
+  dateRange: DateRange,
+  filters: MetricFilterOptions
+): MetricCallTrace[] {
+  return CORE_METRIC_TOOL_NAMES.map(
+    (fn) => executeCoreMetricTool(fn, dateRange, filters).trace
+  );
 }
 
 export function answerQuestionDeterministic(
@@ -291,9 +271,7 @@ export function answerQuestionDeterministic(
 
   const summary = buildDashboardSummary(primaryRange, filters);
   const chartFocus = detectChartFocus(question, filters);
-  const chosenTool = selectPrimaryMetricTool(chartFocus, filters);
-  const { trace } = executeCoreMetricTool(chosenTool, primaryRange, filters);
-  const metricsUsed: MetricCallTrace[] = [trace];
+  const metricsUsed = executeAllThreeMetricTools(primaryRange, filters);
 
   const lines: string[] = [];
   const scopeLabel = [
@@ -317,7 +295,7 @@ export function answerQuestionDeterministic(
       `• Refunds (by return_date): ${fmtMoney(summary.kpis.refundAmount)} (${summary.kpis.returnedItemCount} returned unit${summary.kpis.returnedItemCount === 1 ? "" : "s"}) vs ${fmtMoney(cmp.kpis.refundAmount)} (${cmp.kpis.returnedItemCount} returned unit${cmp.kpis.returnedItemCount === 1 ? "" : "s"})`
     );
     lines.push(
-      `• Net Revenue: ${fmtMoney(summary.kpis.netRevenue)} vs ${fmtMoney(cmp.kpis.netRevenue)}`
+      `• Net Revenue: ${fmtMoney(summary.kpis.netRevenue)} vs ${fmtMoney(cmp.kpis.netRevenue)} | Repeat Customers: ${summary.kpis.repeatCustomerCount}/${summary.kpis.uniqueCustomerCount} vs ${cmp.kpis.repeatCustomerCount}/${cmp.kpis.uniqueCustomerCount}`
     );
     if (summary.returnsInWindow.length > 0) {
       const details = summary.returnsInWindow
@@ -437,11 +415,13 @@ const TOOL_PARAMETER_SCHEMA = {
   properties: {
     startDate: {
       type: "string",
-      description: "Inclusive start date YYYY-MM-DD",
+      description:
+        "Inclusive start date YYYY-MM-DD (e.g. 'last week' -> '2025-10-20')",
     },
     endDate: {
       type: "string",
-      description: "Inclusive end date YYYY-MM-DD",
+      description:
+        "Inclusive end date YYYY-MM-DD (e.g. 'last week' -> '2025-10-26')",
     },
     customerId: {
       type: "string",
@@ -464,27 +444,27 @@ const OPENROUTER_THREE_METRIC_TOOLS = [
   {
     type: "function",
     function: {
-      name: "getTimeSeriesMetrics",
+      name: "getReturnsMetrics",
       description:
-        "Returns gross revenue, refund amount (by return_date), net revenue, order count, and returned units over [startDate, endDate] for revenue, order, channel, or period questions.",
+        "Returns metrics checked strictly via return_date in [startDate, endDate], keeping all returned items intact: returnedItemCount, returnedLineCount, refundAmount, returnRate, byProduct, byReason, and returnedItems.",
       parameters: TOOL_PARAMETER_SCHEMA,
     },
   },
   {
     type: "function",
     function: {
-      name: "getProductMetrics",
+      name: "getSalesMetrics",
       description:
-        "Returns per-product units sold, gross revenue, returned units, refund amount, return rate, return dates, and return reasons checked strictly via return_date in [startDate, endDate].",
+        "Sales metrics in [startDate, endDate]: grossRevenue, refundAmount, netRevenue, discountTotal, orderCount, unitsSold, averageOrderValue, byChannel, fulfillmentStatuses, and timeSeries.",
       parameters: TOOL_PARAMETER_SCHEMA,
     },
   },
   {
     type: "function",
     function: {
-      name: "getCustomerMetrics",
+      name: "getRepeatCustomerMetrics",
       description:
-        "Returns customer-level orders, repeat status, gross spend, returned units, refund total, and net spend filtered strictly by customer_id in [startDate, endDate].",
+        "Repeat customer metrics filtered strictly by customer_id in [startDate, endDate]: uniqueCustomerCount, repeatCustomerCount, repeatCustomerRate, repeatCustomers, and customers.",
       parameters: TOOL_PARAMETER_SCHEMA,
     },
   },
@@ -502,22 +482,30 @@ interface OpenRouterMessage {
 }
 
 function buildSystemPrompt(
-  currentRange: DateRange,
+  resolvedRange: DateRange,
   filters?: MetricFilterOptions
 ): string {
   return [
     "You are a concise, accurate Store Order History analytics assistant for a merchant.",
-    "Available metric functions (spelled exactly as in code): `getTimeSeriesMetrics`, `getProductMetrics`, `getCustomerMetrics`.",
-    "You MUST call one of `getTimeSeriesMetrics`, `getProductMetrics`, or `getCustomerMetrics` per question before streaming the reply, and base every figure strictly on the returned data.",
-    "Data rules:",
+    "Available metric functions (spelled exactly as in code): `getReturnsMetrics`, `getSalesMetrics`, `getRepeatCustomerMetrics`.",
+    "You MUST call all three functions (`getReturnsMetrics`, `getSalesMetrics`, and `getRepeatCustomerMetrics`) per question while streaming the reply, passing exact YYYY-MM-DD `startDate` and `endDate` arguments.",
+    "Date resolution rules (reference week starts Monday 2025-10-27):",
     `- Dataset covers ${DATASET_MIN_DATE} through ${DATASET_MAX_DATE}.`,
-    "- Anchor date is Monday 2025-10-27: 'this week' = 2025-10-27 to 2025-10-27; 'last week' = 2025-10-20 to 2025-10-26; 'this month' = 2025-10-01 to 2025-10-27; 'last month' = 2025-09-01 to 2025-09-30; 'all time' = 2025-05-01 to 2025-10-27.",
+    "- 'this week' -> 2025-10-27 to 2025-10-27",
+    "- 'last week' -> 2025-10-20 to 2025-10-26",
+    "- 'this month' -> 2025-10-01 to 2025-10-27",
+    "- 'last month' -> 2025-09-01 to 2025-09-30",
+    "- 'all time' / 'May to October' -> 2025-05-01 to 2025-10-27",
+    `- Resolved exact date range for this question: ${resolvedRange.label} -> startDate=${resolvedRange.startDate}, endDate=${resolvedRange.endDate}.`,
+    "Data rules:",
     "- Returns and returned items stay in the order history and nothing gets trimmed.",
     "- Filter customers strictly using customer_id (e.g. C-10233).",
     "- Check returns of any product strictly using return_date.",
-    `- Currently selected dashboard range: ${currentRange.label} (${currentRange.startDate} to ${currentRange.endDate}).`,
     filters?.customerId
-      ? `- Currently selected customer_id: ${filters.customerId}.`
+      ? `- Pre-selected customer_id: ${filters.customerId}.`
+      : "",
+    filters?.productId
+      ? `- Pre-selected product_id: ${filters.productId}.`
       : "",
   ]
     .filter(Boolean)
@@ -530,9 +518,10 @@ function isCoreMetricToolName(name: string): name is CoreMetricToolName {
 
 /**
  * Streams a merchant Q&A response:
- * 1. Emits a `meta` event with the active date range, filters, chartFocus, metric trace, and summary.
- * 2. Streams `delta` text chunks from OpenRouter (`stream: true`) after executing one of
- *    `getTimeSeriesMetrics`, `getProductMetrics`, or `getCustomerMetrics`, falling back cleanly
+ * 1. Resolves relative date phrases ('last week' -> 2025-10-20..2025-10-26, etc.).
+ * 2. Has the model call `getReturnsMetrics`, `getSalesMetrics`, and `getRepeatCustomerMetrics`.
+ * 3. Emits `meta` with exact range, filters, chartFocus, metric trace, and summary,
+ *    then streams `delta` text chunks from OpenRouter (`stream: true`), falling back cleanly
  *    to streaming the deterministic engine output when OPENROUTER_API_KEY is unset or errors.
  */
 export async function* streamMerchantQuestion(params: {
@@ -543,6 +532,9 @@ export async function* streamMerchantQuestion(params: {
 }): AsyncGenerator<AskStreamEvent> {
   const { question, currentRange, filters, modelOverride } = params;
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+
+  const preExtractedFilters = extractFiltersFromQuestion(question, filters);
+  const resolvedRange = detectDateRangeFromQuestion(question, currentRange);
 
   const streamDeterministic = async function* (): AsyncGenerator<AskStreamEvent> {
     const result = answerQuestionDeterministic(question, currentRange, filters);
@@ -585,113 +577,166 @@ export async function* streamMerchantQuestion(params: {
   };
 
   const messages: OpenRouterMessage[] = [
-    { role: "system", content: buildSystemPrompt(currentRange, filters) },
+    {
+      role: "system",
+      content: buildSystemPrompt(resolvedRange, preExtractedFilters),
+    },
     { role: "user", content: question },
   ];
 
   try {
-    // Step 1: Ask OpenRouter to choose one of the three exact-named metric functions
-    const toolPhaseRes = await fetch(
-      "https://openrouter.ai/api/v1/chat/completions",
-      {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          model,
-          messages,
-          tools: OPENROUTER_THREE_METRIC_TOOLS,
-          tool_choice: "required",
-          temperature: 0.1,
-        }),
+    const traces: MetricCallTrace[] = [];
+    let primaryRange: DateRange = resolvedRange;
+    let comparisonRange: DateRange | null = null;
+    let primaryFilters: MetricFilterOptions = preExtractedFilters;
+    let primarySummary: DashboardSummary | null = null;
+    const calledFunctions = new Set<CoreMetricToolName>();
+
+    // Step 1: Allow the model to call getReturnsMetrics, getSalesMetrics, and getRepeatCustomerMetrics
+    for (let step = 0; step < 3; step += 1) {
+      const toolPhaseRes = await fetch(
+        "https://openrouter.ai/api/v1/chat/completions",
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            model,
+            messages,
+            tools: OPENROUTER_THREE_METRIC_TOOLS,
+            tool_choice: step === 0 ? "required" : "auto",
+            parallel_tool_calls: true,
+            temperature: 0.1,
+          }),
+        }
+      );
+
+      if (!toolPhaseRes.ok) {
+        throw new Error(`OpenRouter HTTP ${toolPhaseRes.status}`);
       }
-    );
 
-    if (!toolPhaseRes.ok) {
-      throw new Error(`OpenRouter HTTP ${toolPhaseRes.status}`);
+      const toolData = (await toolPhaseRes.json()) as {
+        choices?: Array<{ message?: OpenRouterMessage }>;
+      };
+      const assistantMsg = toolData.choices?.[0]?.message;
+      const toolCalls = assistantMsg?.tool_calls;
+
+      if (!assistantMsg || !toolCalls || toolCalls.length === 0) {
+        if (step === 0) {
+          throw new Error("Model did not select metric functions");
+        }
+        break;
+      }
+
+      messages.push({
+        role: "assistant",
+        content: assistantMsg.content ?? null,
+        tool_calls: toolCalls,
+      });
+
+      for (const tc of toolCalls) {
+        const fnName: CoreMetricToolName = isCoreMetricToolName(
+          tc.function.name
+        )
+          ? tc.function.name
+          : "getSalesMetrics";
+
+        const parsed = JSON.parse(tc.function.arguments || "{}") as {
+          startDate?: string;
+          endDate?: string;
+          customerId?: string;
+          productId?: string;
+          salesChannel?: string;
+        };
+
+        const callRange: DateRange = {
+          preset:
+            parsed.startDate === resolvedRange.startDate &&
+            parsed.endDate === resolvedRange.endDate
+              ? resolvedRange.preset
+              : "custom",
+          label:
+            parsed.startDate === resolvedRange.startDate &&
+            parsed.endDate === resolvedRange.endDate
+              ? resolvedRange.label
+              : `${parsed.startDate ?? resolvedRange.startDate} – ${parsed.endDate ?? resolvedRange.endDate}`,
+          startDate: parsed.startDate ?? resolvedRange.startDate,
+          endDate: parsed.endDate ?? resolvedRange.endDate,
+        };
+
+        const callFilters: MetricFilterOptions = {
+          customerId: parsed.customerId ?? preExtractedFilters.customerId,
+          productId: parsed.productId ?? preExtractedFilters.productId,
+          salesChannel:
+            parsed.salesChannel ?? preExtractedFilters.salesChannel,
+        };
+
+        const { data, trace } = executeCoreMetricTool(
+          fnName,
+          callRange,
+          callFilters
+        );
+        calledFunctions.add(fnName);
+        traces.push(trace);
+
+        if (!primarySummary) {
+          primaryRange = callRange;
+          primaryFilters = callFilters;
+          primarySummary = buildDashboardSummary(callRange, callFilters);
+        } else if (
+          callRange.startDate !== primaryRange.startDate ||
+          callRange.endDate !== primaryRange.endDate
+        ) {
+          comparisonRange = callRange;
+        }
+
+        messages.push({
+          role: "tool",
+          tool_call_id: tc.id,
+          content: JSON.stringify({
+            calledFunction: fnName,
+            totalDatasetRowsUntrimmed: getStoreOrderHistory().length,
+            dateRange: callRange,
+            result: data,
+          }),
+        });
+      }
+
+      if (calledFunctions.size === CORE_METRIC_TOOL_NAMES.length) {
+        break;
+      }
     }
 
-    const toolData = (await toolPhaseRes.json()) as {
-      choices?: Array<{ message?: OpenRouterMessage }>;
-    };
-    const assistantMsg = toolData.choices?.[0]?.message;
-    const firstCall = assistantMsg?.tool_calls?.[0];
-
-    if (!assistantMsg || !firstCall) {
-      throw new Error("Model did not select a metric function");
+    // Ensure all three core metrics are represented in trace & context if the model called a subset
+    for (const fnName of CORE_METRIC_TOOL_NAMES) {
+      if (!calledFunctions.has(fnName)) {
+        const { trace } = executeCoreMetricTool(
+          fnName,
+          primaryRange,
+          primaryFilters
+        );
+        traces.push(trace);
+      }
     }
 
-    const fnName: CoreMetricToolName = isCoreMetricToolName(
-      firstCall.function.name
-    )
-      ? firstCall.function.name
-      : "getTimeSeriesMetrics";
-
-    const parsed = JSON.parse(firstCall.function.arguments || "{}") as {
-      startDate?: string;
-      endDate?: string;
-      customerId?: string;
-      productId?: string;
-      salesChannel?: string;
-    };
-
-    const callRange: DateRange = {
-      preset: "custom",
-      label: `${parsed.startDate ?? currentRange.startDate} – ${parsed.endDate ?? currentRange.endDate}`,
-      startDate: parsed.startDate ?? currentRange.startDate,
-      endDate: parsed.endDate ?? currentRange.endDate,
-    };
-
-    const callFilters: MetricFilterOptions = {
-      customerId: parsed.customerId ?? filters?.customerId,
-      productId: parsed.productId ?? filters?.productId,
-      salesChannel: parsed.salesChannel ?? filters?.salesChannel,
-    };
-
-    const { data, trace } = executeCoreMetricTool(
-      fnName,
-      callRange,
-      callFilters
-    );
-    const summary = buildDashboardSummary(callRange, callFilters);
-    const chartFocus = detectChartFocus(question, callFilters);
+    const summary =
+      primarySummary ?? buildDashboardSummary(primaryRange, primaryFilters);
+    const chartFocus = detectChartFocus(question, primaryFilters);
 
     yield {
       type: "meta",
       provider: "openrouter",
       model,
-      dateRange: callRange,
-      comparisonDateRange: null,
+      dateRange: primaryRange,
+      comparisonDateRange: comparisonRange,
       appliedFilters: {
-        customerId: callFilters.customerId ?? null,
-        productId: callFilters.productId ?? null,
-        salesChannel: callFilters.salesChannel ?? null,
+        customerId: primaryFilters.customerId ?? null,
+        productId: primaryFilters.productId ?? null,
+        salesChannel: primaryFilters.salesChannel ?? null,
       },
       chartFocus,
-      metricsUsed: [trace],
+      metricsUsed: traces,
       summary,
     };
-
-    messages.push({
-      role: "assistant",
-      content: assistantMsg.content ?? null,
-      tool_calls: [firstCall],
-    });
-    messages.push({
-      role: "tool",
-      tool_call_id: firstCall.id,
-      content: JSON.stringify({
-        calledFunction: fnName,
-        totalDatasetRowsUntrimmed: getStoreOrderHistory().length,
-        dateRange: callRange,
-        metricResult: data,
-        kpis: summary.kpis,
-        returnReasons: summary.returnReasons,
-        salesChannels: summary.salesChannels,
-        fulfillmentStatuses: summary.fulfillmentStatuses,
-        returnsInWindow: summary.returnsInWindow,
-        ordersInWindow: summary.ordersInWindow,
-      }),
-    });
 
     // Step 2: Stream the final grounded reply from OpenRouter
     const streamRes = await fetch(
