@@ -20,10 +20,6 @@ export default function HomePage() {
         initialSummary={initialSummary}
         availableCustomers={getDistinctCustomers(allItems)}
         availableProducts={getDistinctProducts(allItems)}
-        openRouterConfigured={Boolean(process.env.OPENROUTER_API_KEY?.trim())}
-        defaultModel={
-          process.env.OPENROUTER_MODEL?.trim() || "anthropic/claude-3.5-sonnet"
-        }
         totalUntrimmedRows={allItems.length}
       />
     </main>

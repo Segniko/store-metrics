@@ -1,6 +1,13 @@
 "use client";
 
-import React, { useCallback, useState } from "react";
+import Link from "next/link";
+import { DATASET_MAX_DATE, DATASET_MIN_DATE, DATE_PRESETS } from "@/lib/dates";
+import type {
+  AskStreamEvent,
+  MerchantAnswer,
+  MetricCallTrace,
+} from "@/lib/qa-engine";
+import type { ChartFocus, DashboardSummary, DatePresetKey } from "@/lib/types";
 import {
   ArrowDownRight,
   Calendar,
@@ -12,16 +19,9 @@ import {
   RotateCcw,
   Search,
   Send,
-  Sparkles,
-  Users,
+  Users
 } from "lucide-react";
-import { DATASET_MAX_DATE, DATASET_MIN_DATE, DATE_PRESETS } from "@/lib/dates";
-import type {
-  AskStreamEvent,
-  MerchantAnswer,
-  MetricCallTrace,
-} from "@/lib/qa-engine";
-import type { ChartFocus, DashboardSummary, DatePresetKey } from "@/lib/types";
+import { useCallback, useState } from "react";
 import { DashboardCharts } from "./Charts";
 
 interface CustomerOption {
@@ -41,8 +41,6 @@ interface DashboardClientProps {
   initialSummary: DashboardSummary;
   availableCustomers: CustomerOption[];
   availableProducts: ProductOption[];
-  openRouterConfigured: boolean;
-  defaultModel: string;
   totalUntrimmedRows: number;
 }
 
@@ -66,8 +64,6 @@ export function DashboardClient({
   initialSummary,
   availableCustomers,
   availableProducts,
-  openRouterConfigured,
-  defaultModel,
   totalUntrimmedRows,
 }: DashboardClientProps) {
   const [summary, setSummary] = useState<DashboardSummary>(initialSummary);
@@ -90,7 +86,6 @@ export function DashboardClient({
   const [qaError, setQaError] = useState<string | null>(null);
   const [chartFocus, setChartFocus] = useState<ChartFocus | null>(null);
   const [showTrace, setShowTrace] = useState<boolean>(false);
-  const [selectedModel, setSelectedModel] = useState<string>(defaultModel);
 
   const fetchMetrics = useCallback(
     async (params: {
@@ -217,7 +212,6 @@ export function DashboardClient({
           endDate,
           customerId: customerId || undefined,
           productId: productId || undefined,
-          model: selectedModel,
         }),
       });
       if (!res.ok) {
@@ -302,24 +296,16 @@ export function DashboardClient({
           <p className="mt-1 text-sm text-slate-600">
             Timeline: May 1 – Oct 27, 2025 · Anchor week starts{" "}
             <span className="font-medium text-slate-800">Mon, Oct 27, 2025</span>{" "}
-            · Returns checked via <code className="font-mono text-xs">return_date</code>
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
-              openRouterConfigured
-                ? "bg-blue-50 text-blue-700 ring-1 ring-blue-200"
-                : "bg-slate-100 text-slate-700 ring-1 ring-slate-200"
-            }`}
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            {openRouterConfigured
-              ? `OpenRouter Ready (${defaultModel})`
-              : "Deterministic Engine (Add OPENROUTER_API_KEY for LLM)"}
-          </span>
-        </div>
+        <Link
+          href="/chat"
+          className="inline-flex items-center gap-2 self-start rounded-xl bg-slate-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-slate-800 sm:self-auto"
+        >
+          <MessageSquare className="h-3.5 w-3.5" />
+          Open Chart Chat (/chat)
+        </Link>
       </header>
 
       {/* Ask Your Store Q&A Card */}
@@ -340,18 +326,6 @@ export function DashboardClient({
               </p>
             </div>
           </div>
-          {openRouterConfigured && (
-            <div className="flex items-center gap-2 text-xs text-slate-600">
-              <span>Model:</span>
-              <input
-                type="text"
-                value={selectedModel}
-                onChange={(e) => setSelectedModel(e.target.value)}
-                className="w-52 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
-                aria-label="OpenRouter model"
-              />
-            </div>
-          )}
         </div>
 
         <form
@@ -405,9 +379,7 @@ export function DashboardClient({
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="rounded-full bg-blue-600 px-2.5 py-0.5 font-medium text-white">
-                  {qaResult.provider === "openrouter"
-                    ? `OpenRouter · ${qaResult.model}`
-                    : "Metric Engine"}
+                  Store Answer
                 </span>
                 <span className="rounded-full bg-white px-2.5 py-0.5 font-medium text-slate-700 ring-1 ring-slate-200">
                   {qaResult.dateRange.label} ({qaResult.dateRange.startDate} →{" "}
@@ -484,11 +456,10 @@ export function DashboardClient({
                   type="button"
                   onClick={() => handlePresetClick(key)}
                   title={cfg.description}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                    active
-                      ? "bg-slate-900 text-white shadow-xs"
-                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                  }`}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${active
+                    ? "bg-slate-900 text-white shadow-xs"
+                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                    }`}
                 >
                   {cfg.label}
                 </button>
@@ -533,7 +504,7 @@ export function DashboardClient({
               aria-label="Filter by customer_id"
               className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-800"
             >
-              <option value="">All Customers (customer_id)</option>
+              <option value="">All Customers</option>
               {availableCustomers.map((c) => (
                 <option key={c.customer_id} value={c.customer_id}>
                   {c.customer_id} · {c.order_count} order
@@ -573,9 +544,8 @@ export function DashboardClient({
 
       {/* KPI Cards */}
       <section
-        className={`grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 ${
-          loadingMetrics ? "opacity-60 transition-opacity" : ""
-        }`}
+        className={`grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 ${loadingMetrics ? "opacity-60 transition-opacity" : ""
+          }`}
       >
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
@@ -825,13 +795,12 @@ export function DashboardClient({
                     </td>
                     <td className="px-3 py-2.5">
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                          item.fulfillment_status === "fulfilled"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : item.fulfillment_status === "partially_fulfilled"
-                              ? "bg-amber-50 text-amber-700"
-                              : "bg-slate-100 text-slate-700"
-                        }`}
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${item.fulfillment_status === "fulfilled"
+                          ? "bg-emerald-50 text-emerald-700"
+                          : item.fulfillment_status === "partially_fulfilled"
+                            ? "bg-amber-50 text-amber-700"
+                            : "bg-slate-100 text-slate-700"
+                          }`}
                       >
                         {item.fulfillment_status}
                       </span>

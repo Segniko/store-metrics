@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveDatePreset } from "@/lib/dates";
 import {
+  ChatHistoryTurn,
   answerMerchantQuestion,
   streamMerchantQuestion,
 } from "@/lib/qa-engine";
@@ -20,6 +21,7 @@ export async function POST(request: NextRequest) {
       salesChannel?: string;
       model?: string;
       stream?: boolean;
+      history?: ChatHistoryTurn[];
     };
 
     const question = body.question?.trim();
@@ -61,6 +63,7 @@ export async function POST(request: NextRequest) {
             currentRange,
             filters,
             modelOverride: body.model,
+            history: body.history,
           })) {
             controller.enqueue(
               encoder.encode(`data: ${JSON.stringify(event)}\n\n`)

@@ -203,6 +203,16 @@ describe("Per-metric functions (startDate, endDate)", () => {
       if (ev.type === "delta") streamedText += ev.text;
     }
 
+    const statusEvents = events.filter((e) => e.type === "status");
+    expect(statusEvents.length).toBeGreaterThanOrEqual(2);
+    expect(
+      statusEvents.some(
+        (e) =>
+          e.type === "status" &&
+          e.message.includes("Getting your chart ready")
+      )
+    ).toBe(true);
+
     const meta = events.find((e) => e.type === "meta");
     expect(meta?.type).toBe("meta");
     if (meta?.type === "meta") {

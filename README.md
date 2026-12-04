@@ -54,11 +54,9 @@ Every metric in [`src/lib/metrics.ts`](./src/lib/metrics.ts) is an independent e
 
 ## Dashboard & Live Q&A Architecture
 
-- **Dashboard UI** ([`src/components/DashboardClient.tsx`](./src/components/DashboardClient.tsx), [`src/components/Charts.tsx`](./src/components/Charts.tsx)):
-  - Date preset buttons (`This Week`, `Last Week`, `This Month`, `Last Month`, `May – Oct 2025`) + custom `startDate` / `endDate` inputs.
-  - Interactive `customer_id` and `product_id` filters.
-  - **Ask Your Store** panel: ask questions in natural language, view the grounded answer, inspect the exact metric functions invoked, and automatically focus/update the matching charts and dates.
-  - Full untrimmed **Order & Return Ledger** table.
+- **Dashboard & Chat UI** ([`src/components/DashboardClient.tsx`](./src/components/DashboardClient.tsx), [`src/app/chat/page.tsx`](./src/app/chat/page.tsx), [`src/components/ChatClient.tsx`](./src/components/ChatClient.tsx), [`src/components/ChatChart.tsx`](./src/components/ChatChart.tsx), [`src/components/Charts.tsx`](./src/components/Charts.tsx)):
+  - `/` — Full dashboard with date preset buttons (`This Week`, `Last Week`, `This Month`, `Last Month`, `May – Oct 2025`), custom date inputs, `customer_id` / `product_id` filters, KPIs, charts, and the untrimmed Order & Return Ledger.
+  - `/chat` — Dedicated split-screen chat workspace with the chart on the left (`Sales Amount` on the Y-axis with `product_id`, `return_date`, and `return_reason`), a live streaming loading state (`"Getting your chart ready..."`) replaced seamlessly by the chart, and a follow-up confirmation prompt once the data arrives.
 - **API Endpoints**:
   - `GET /api/metrics?preset=...&startDate=...&endDate=...&customerId=...&productId=...`
   - `POST /api/ask` with `{ question, preset, startDate, endDate, customerId, productId, model }`
@@ -138,11 +136,15 @@ npm run build
 │   │   ├── api/
 │   │   │   ├── ask/route.ts                 # Live merchant Q&A endpoint (OpenRouter + fallback)
 │   │   │   └── metrics/route.ts             # Metrics summary endpoint
+│   │   ├── chat/
+│   │   │   └── page.tsx                     # Split-screen /chat route
 │   │   ├── globals.css
 │   │   ├── layout.tsx
 │   │   └── page.tsx                         # Server-rendered initial dashboard
 │   ├── components/
 │   │   ├── Charts.tsx                       # Recharts visualizations
+│   │   ├── ChatChart.tsx                    # Left-side /chat chart & loading state
+│   │   ├── ChatClient.tsx                   # Split-screen chat client
 │   │   └── DashboardClient.tsx              # Interactive dashboard, filters & Q&A UI
 │   └── lib/
 │       ├── data.ts                          # Untrimmed CSV loader

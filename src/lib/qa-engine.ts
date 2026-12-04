@@ -55,7 +55,17 @@ export interface MerchantAnswer {
   summary: DashboardSummary;
 }
 
+export interface ChatHistoryTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
 export type AskStreamEvent =
+  | {
+      type: "status";
+      stage: "resolving_dates" | "computing_metrics" | "building_chart";
+      message: string;
+    }
   | {
       type: "meta";
       provider: "openrouter" | "deterministic";
@@ -529,15 +539,32 @@ export async function* streamMerchantQuestion(params: {
   currentRange: DateRange;
   filters?: MetricFilterOptions;
   modelOverride?: string;
+  history?: ChatHistoryTurn[];
 }): AsyncGenerator<AskStreamEvent> {
-  const { question, currentRange, filters, modelOverride } = params;
+  const { question, currentRange, filters, modelOverride, history } = params;
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+
+  yield {
+    type: "status",
+    stage: "resolving_dates",
+    message: "Resolving date window and Store Order History filters...",
+  };
 
   const preExtractedFilters = extractFiltersFromQuestion(question, filters);
   const resolvedRange = detectDateRangeFromQuestion(question, currentRange);
 
   const streamDeterministic = async function* (): AsyncGenerator<AskStreamEvent> {
+    yield {
+      type: "status",
+      stage: "computing_metrics",
+      message: "Running returns, sales, and repeat customer metrics...",
+    };
     const result = answerQuestionDeterministic(question, currentRange, filters);
+    yield {
+      type: "status",
+      stage: "building_chart",
+      message: "Getting your chart ready...",
+    };
     yield {
       type: "meta",
       provider: result.provider,
@@ -576,13 +603,25 @@ export async function* streamMerchantQuestion(params: {
       process.env.OPENROUTER_APP_NAME || "Store Order History Dashboard",
   };
 
+  const recentHistory: OpenRouterMessage[] = (history ?? [])
+    .slice(-6)
+    .filter((m) => m.content.trim().length > 0)
+    .map((m) => ({ role: m.role, content: m.content }));
+
   const messages: OpenRouterMessage[] = [
     {
       role: "system",
       content: buildSystemPrompt(resolvedRange, preExtractedFilters),
     },
+    ...recentHistory,
     { role: "user", content: question },
   ];
+
+  yield {
+    type: "status",
+    stage: "computing_metrics",
+    message: "Running returns, sales, and repeat customer metrics...",
+  };
 
   try {
     const traces: MetricCallTrace[] = [];
@@ -721,6 +760,12 @@ export async function* streamMerchantQuestion(params: {
     const summary =
       primarySummary ?? buildDashboardSummary(primaryRange, primaryFilters);
     const chartFocus = detectChartFocus(question, primaryFilters);
+
+    yield {
+      type: "status",
+      stage: "building_chart",
+      message: "Getting your chart ready...",
+    };
 
     yield {
       type: "meta",
